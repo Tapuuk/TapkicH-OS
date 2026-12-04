@@ -846,13 +846,26 @@ class SystemInstaller:
         try:
             qm = self.run(["arch-chroot", self.mnt, "pacman", "-Qm"], check=False)
             installed = apps.parse_pacman_q(qm.stdout or "")
-            qs = self.run(["arch-chroot", self.mnt, "quickshell", "--version", "--verbose"], check=False)
-            qt_changed = apps.qt_mismatch(qs.stdout or "")
+            qt_changed = False
+            if "quickshell-git" in installed or os.path.exists(os.path.join(self.mnt, "usr/bin/quickshell")):
+                qs = self.run(["arch-chroot", self.mnt, "quickshell", "--version", "--verbose"], check=False)
+                qt_changed = qs.returncode != 0 or apps.qt_mismatch(qs.stdout or "")
+
+            def _list_files(pkg: str) -> list[str]:
+                res = self.run(["arch-chroot", self.mnt, "pacman", "-Qlq", pkg], check=False)
+                return (res.stdout or "").splitlines() if res.returncode == 0 else []
+
+            def _run_cmd(cmd: list[str]) -> str | None:
+                res = self.run(["arch-chroot", self.mnt, *cmd], check=False)
+                return res.stdout if res.returncode == 0 else None
+
+            candidates = apps.order_rebuilds([p for p in installed if p != "tapkich-os"])
+            broken = apps.find_broken_packages(candidates, _list_files, _run_cmd, root=self.mnt)
             aur = apps.fetch_aur_versions(sorted(installed), self._urlopen)
             if aur is None:
                 self.progress.log("aur: could not ask the AUR for newer versions; keeping the prebuilt packages")
-            todo = apps.packages_to_refresh(installed, aur, qt_changed, self._vercmp)
-        except (OSError, ApplyError, subprocess.CalledProcessError) as e:
+            todo = apps.packages_to_refresh(installed, aur, qt_changed, self._vercmp, broken=broken)
+        except (OSError, ApplyError, subprocess.SubprocessError) as e:
             self.progress.log(f"aur: could not check the prebuilt packages ({e}); keeping them")
             return
         if not todo:

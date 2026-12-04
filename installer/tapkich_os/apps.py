@@ -15,6 +15,7 @@ into our ISO or any repository of ours.
 from __future__ import annotations
 
 import json
+import os
 import re
 import urllib.parse
 import urllib.request
@@ -110,11 +111,10 @@ def retry_hint(pkg: str) -> str:
 
 
 def paru_command(pkg: str, rebuild: bool = False) -> str:
-    """paru as the new user. rebuild: build the package again even though it is installed (it was built against an
-    older Qt); --needed would skip it."""
+    """Build the paru command for the new user, forcing a fresh AUR rebuild when rebuild is True."""
     # No --sudoloop: it runs `sudo -v`, which asks for a password even with a NOPASSWD rule (found in the VM test).
     env = "PKGEXT=.pkg.tar " if pkg in UNCOMPRESSED else ""
-    return f"{env}paru -S --noconfirm --skipreview {'--rebuild' if rebuild else '--needed'} {pkg}"
+    return f"{env}paru -S --noconfirm --skipreview {'--aur --rebuild --redownload' if rebuild else '--needed'} {pkg}"
 
 
 # ---- AUR packages from the ISO: rebuilt only when needed ----------------------------------------------------------
@@ -124,7 +124,8 @@ def paru_command(pkg: str, rebuild: bool = False) -> str:
 #  - it uses Qt's private API and was built against another Qt than the installed one. Quickshell itself warns "built
 #    against Qt X but the system has updated to Qt Y ... likely to cause crashes, you must rebuild the package"
 #    (src/launch/command.cpp), and Caelestia's plugins link Qt_6_PRIVATE_API too (readelf, caelestia-shell 2.5.0).
-QT_PACKAGES = ["qt6-m3shapes-git", "quickshell-git", "caelestia-shell"]      # in build order; rebuilt together
+QT_PACKAGES = ["qt6-m3shapes-git", "quickshell-git", "caelestia-shell", "qtengine"]      # in build order; rebuilt together
+REBUILD_ORDER = ["paru", "libcava", "qt6-m3shapes-git", "quickshell-git", "caelestia-shell", "darkly-bin", "qtengine", "pwvucontrol", "omasnap-bin"]
 AUR_RPC = "https://aur.archlinux.org/rpc/v5/info"
 REBUILD_TIMEOUT = 60 * 60              # seconds per package: quickshell-git compiles for many minutes
 
@@ -162,14 +163,78 @@ def fetch_aur_versions(names: list, urlopen=urllib.request.urlopen, timeout: flo
         return None
 
 
-def packages_to_refresh(installed: dict, aur: dict | None, qt_changed: bool, vercmp) -> list:
-    """[(package, rebuild, reason)] to build at install time. installed: foreign packages with their versions (pacman
-    -Qm); aur: AUR versions (None = unknown); vercmp(a, b) -> -1/0/1 like pacman's vercmp. Qt-linked packages come
-    first, in QT_PACKAGES order, when the Qt differs; the others only when the AUR has a newer version."""
+def parse_ldd_missing(text: str) -> set[str]:
+    """Return shared library names reported as 'not found' by ldd."""
+    return set(re.findall(r"^\s*(\S+)\s+=>\s+not found\b", text, re.M))
+
+
+def parse_readelf_needed(text: str) -> set[str]:
+    """Return direct DT_NEEDED shared library names from `readelf -d` output."""
+    return set(re.findall(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", text))
+
+
+def missing_direct_libs(ldd_text: str, readelf_text: str | None, owned_basenames: set[str] = frozenset()) -> set[str]:
+    """Return missing shared libraries that are direct dependencies and not owned by the package."""
+    missing = parse_ldd_missing(ldd_text) - set(owned_basenames)
+    if missing and readelf_text:
+        missing &= parse_readelf_needed(readelf_text)
+    return missing
+
+
+def order_rebuilds(pkgs) -> list[str]:
+    """Deduplicate package names, placing REBUILD_ORDER entries first and the rest sorted."""
+    pkg_set = set(pkgs)
+    ordered = [p for p in REBUILD_ORDER if p in pkg_set]
+    ordered_set = set(ordered)
+    return ordered + sorted(p for p in pkg_set if p not in ordered_set)
+
+
+def is_elf_file(path: str) -> bool:
+    """Return True only for regular non-symlink files with an ELF header."""
+    try:
+        if os.path.islink(path) or not os.path.isfile(path):
+            return False
+        with open(path, "rb") as f:
+            return f.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def find_broken_packages(packages, list_files, run_cmd, root: str = "/", is_elf=None) -> dict[str, set[str]]:
+    """Return {package: missing_libs} for packages whose ELF binaries lack direct shared libraries."""
+    check_elf = is_elf or is_elf_file
+    result: dict[str, set[str]] = {}
+    for pkg in packages:
+        files = list_files(pkg)
+        owned_basenames = {os.path.basename(f) for f in files}
+        pkg_libs: set[str] = set()
+        for f in files:
+            if not (f.startswith("/usr/bin/") or f.startswith("/usr/lib/")):
+                continue
+            host_path = os.path.join(root, f.lstrip("/")) if root != "/" else f
+            if not check_elf(host_path):
+                continue
+            ldd_out = run_cmd(["ldd", f]) or ""
+            if not parse_ldd_missing(ldd_out):
+                continue
+            readelf_out = run_cmd(["readelf", "-d", f])
+            libs = missing_direct_libs(ldd_out, readelf_out, owned_basenames)
+            if libs:
+                pkg_libs.update(libs)
+        if pkg_libs:
+            result[pkg] = pkg_libs
+    return result
+
+
+def packages_to_refresh(installed: dict, aur: dict | None, qt_changed: bool, vercmp, broken=()) -> list:
+    """Return [(package, rebuild, reason)] for packages needing a rebuild or AUR update."""
     out, seen = [], set()
+    for p in order_rebuilds([p for p in broken if p in installed]):
+        out.append((p, True, "missing shared library"))
+        seen.add(p)
     if qt_changed:
         for p in QT_PACKAGES:
-            if p in installed:
+            if p in installed and p not in seen:
                 out.append((p, True, "built against another Qt"))
                 seen.add(p)
     for p in sorted(installed):

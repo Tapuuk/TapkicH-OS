@@ -3,8 +3,7 @@
   1. TapkicH-OS itself: our own pacman repository [tapkich] (the `tapkich-os` package with our files, plus the AUR
      packages we build and ship), hosted as assets of the GitHub release "repo" of Tapuuk/TapkicH-OS.
   2. The system: pacman -Syu (official Arch repos, and [tapkich] once it is published).
-  3. The shell's Qt-linked AUR packages (quickshell-git, caelestia-shell, ...): rebuilt when pacman just moved Qt to
-     another version than they were built against (Quickshell uses Qt's private API and crashes otherwise).
+  3. Shell and repo packages (quickshell-git, caelestia-shell, ...): rebuilt when Qt or a shared library changed.
   4. AUR packages: paru -Sua (only what is not in a repository).
   5. Caelestia's dotfiles (its Hyprland, fish, foot, ... configs): `caelestia update`, Caelestia's own updater. They are
      copied once at install time, so without this an install keeps the dotfiles of its install day (2026-11: a
@@ -206,37 +205,94 @@ def _write_as_root(path: str, text: str) -> bool:
     return subprocess.run(["sudo", "install", "-Dm644", "/dev/stdin", path], input=text, text=True).returncode == 0
 
 
-def qt_rebuild_packages(version_text: str, installed) -> list:
-    """The Qt-linked shell packages to rebuild: all of them when `quickshell --version --verbose` says the running Qt
-    is not the one Quickshell was built against (`installed(pkg)` tells which exist). Otherwise none."""
-    if not apps.qt_mismatch(version_text):
+def qt_rebuild_packages(version_text: str, installed, quickshell_rc: int = 0) -> list:
+    """Return installed QT_PACKAGES when Quickshell fails or reports a Qt mismatch."""
+    if quickshell_rc == 0 and not apps.qt_mismatch(version_text):
         return []
     return [p for p in apps.QT_PACKAGES if installed(p)]
 
 
 def rebuild_command(pkgs: list, yes: bool) -> list:
     # --aur: every target comes from the AUR, so paru builds it instead of reusing a same-named [tapkich] binary
-    return ["paru", "-S", "--aur", "--rebuild", *pkgs] + (["--noconfirm"] if yes else [])
+    return ["paru", "-S", "--aur", "--rebuild", "--redownload", *pkgs] + (["--noconfirm"] if yes else [])
 
 
-def qt_step(yes: bool, run=_run) -> Step:
-    """After pacman: rebuild the shell packages when Qt changed. Skipped quietly when nothing is out of step."""
-    s = Step("Shell packages (Qt)")
-    if os.geteuid() == 0 or not shutil.which("paru") or not shutil.which("quickshell"):
+def rebuild_candidates(repo_pkgs=None, installed=None) -> list[str]:
+    """Return installed repo and ordered rebuild packages, excluding tapkich-os."""
+    installed = installed or _installed
+    if repo_pkgs is None:
+        try:
+            res = subprocess.run(["pacman", "-Slq", REPO_NAME], capture_output=True, text=True, timeout=15)
+            repo_pkgs = res.stdout.splitlines() if res.returncode == 0 else []
+        except (OSError, subprocess.SubprocessError):
+            repo_pkgs = []
+    candidates = (set(repo_pkgs) | set(apps.REBUILD_ORDER)) - {PACKAGE}
+    return apps.order_rebuilds([p for p in candidates if installed(p)])
+
+
+def broken_lib_packages(candidates=None, list_files=None, run_cmd=None, is_elf=None) -> dict[str, set[str]]:
+    """Return {package: missing_libs} for installed candidates with missing direct shared libraries."""
+    candidates = candidates if candidates is not None else rebuild_candidates()
+
+    def _list_files(pkg: str) -> list[str]:
+        try:
+            res = subprocess.run(["pacman", "-Qlq", pkg], capture_output=True, text=True, timeout=15)
+            return res.stdout.splitlines() if res.returncode == 0 else []
+        except (OSError, subprocess.SubprocessError):
+            return []
+
+    def _run_cmd(cmd: list[str]) -> str | None:
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            return res.stdout if res.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    return apps.find_broken_packages(
+        candidates,
+        list_files or _list_files,
+        run_cmd or _run_cmd,
+        root="/",
+        is_elf=is_elf,
+    )
+
+
+def qt_step(yes: bool, run=_run, broken_fn=None) -> Step:
+    """Rebuild shell and repo packages when shared libraries are missing or Qt changed."""
+    s = Step("Shell packages")
+    if os.geteuid() == 0 or not shutil.which("paru"):
         s.note = "nothing to rebuild here"
         return s
-    try:
-        out = subprocess.run(["quickshell", "--version", "--verbose"], capture_output=True, text=True, timeout=60).stdout
-    except (OSError, subprocess.SubprocessError):
-        s.note = "could not ask Quickshell for its Qt version"
-        return s
-    pkgs = qt_rebuild_packages(out, _installed)
-    if not pkgs:
-        s.note = "Qt did not change since they were built"
+    rebuilt: set[str] = set()
+    failed = False
+    broken = (broken_fn or broken_lib_packages)()
+    if broken:
+        broken_pkgs = apps.order_rebuilds(broken.keys())
+        details = ", ".join(f"{p} ({', '.join(sorted(broken[p]))})" for p in broken_pkgs)
+        _say(f"  Missing shared libraries detected; rebuilding: {details}")
+        if run(rebuild_command(broken_pkgs, yes)) == 0:
+            rebuilt.update(broken_pkgs)
+        else:
+            failed = True
+    qt_pkgs: list[str] = []
+    if shutil.which("quickshell"):
+        try:
+            p = subprocess.run(["quickshell", "--version", "--verbose"], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            if not broken and not failed:
+                s.note = "could not ask Quickshell for its Qt version"
+                return s
+        else:
+            qt_pkgs = [pkg for pkg in qt_rebuild_packages(p.stdout, _installed, p.returncode) if pkg not in rebuilt]
+            if qt_pkgs:
+                _say(f"  Qt changed since these were built; rebuilding them (this takes a while): {', '.join(qt_pkgs)}")
+                if run(rebuild_command(qt_pkgs, yes)) != 0:
+                    failed = True
+    if not broken and not qt_pkgs:
+        s.note = "all shell and repo packages match current libraries"
         _say("  " + s.note)
         return s
-    _say(f"  Qt changed since these were built; rebuilding them (this takes a while): {', '.join(pkgs)}")
-    s.result = "ok" if run(rebuild_command(pkgs, yes)) == 0 else "failed"
+    s.result = "failed" if failed else "ok"
     return s
 
 
@@ -395,7 +451,7 @@ def main(argv=None) -> int:
                 pass
     steps.append(s)
 
-    _head("Shell packages (rebuilt after a Qt update)")
+    _head("Shell & repo packages (rebuilt after a Qt or library update)")
     steps.append(qt_step(yes))
 
     _head("AUR packages (paru)")
