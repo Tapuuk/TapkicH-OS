@@ -41,6 +41,8 @@ APPS = [
     App("chrome-debloated", "Google Chrome with your Google account and sync, but usage stats, crash reports, ad "
         "tracking and surveys switched off (proprietary, AUR)", "aur", "google-chrome"),
     App("decky-loader", "Decky Loader, plugins for Steam's Gaming Mode (from Decky's GitHub release)", "decky"),
+    App("epic-games", "Epic Games Launcher, for Fortnite (proprietary, AUR)", "aur", "epic-games-launcher-bin",
+        "Fortnite's anti-cheat only accepts the Fortnite boot: `tapkich fortnite setup`."),
     App("telegram", "Telegram Desktop (Arch repos)", "pacman", "telegram-desktop"),
     App("linear", "Linear (AUR, an unofficial Linux build of Linear's app)", "aur", "linear-bin",
         "Note: this is an unofficial build of Linear's app, packaged by an AUR user, not by Linear."),
@@ -50,7 +52,8 @@ APPS = [
 BY_NAME = {a.name: a for a in APPS}
 # Short names people type; they work but are not listed in the help.
 ALIASES = {"decky": "decky-loader", "brave": "brave-debloated", "chatgpt": "chatgpt-desktop", "claude": "claude-desktop",
-           "google-chrome": "chrome", "telegram-desktop": "telegram", "1pass": "1password"}
+           "google-chrome": "chrome", "telegram-desktop": "telegram", "1pass": "1password",
+           "epic": "epic-games"}
 
 
 HELP_WIDTH = 78

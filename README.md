@@ -57,6 +57,9 @@ Everything after the install goes through one command, `tapkich`.
 | `tapkich default <app>` | Makes it your default browser, terminal or file manager: in Caelestia's settings, its keys (SUPER + B, Q, E) and for links and folders opened by other apps |
 | `tapkich secureboot status` | Shows the Secure Boot state and what anti-cheat needs (TPM, kernel settings) |
 | `tapkich secureboot setup` | Turns Secure Boot on with your own keys plus Microsoft's |
+| `tapkich fortnite` | Restarts into **TapkicH-OS Fortnite**, the boot that Fortnite's anti-cheat accepts (also in the boot menu). The next restart is the normal one again |
+| `tapkich fortnite setup` | Adds that boot: Omarchy's signed kernel in the boot menu, and its key in the firmware next to yours and Microsoft's |
+| `tapkich fortnite remove` | Removes it |
 | `tapkich secureboot refresh` | The same as `tapkich-boot-update` |
 | `tapkich secureboot check` | The same as `tapkich-secureboot-check` |
 | `tapkich-boot-update` | Puts the boot menu back in step: the file hashes in both `limine.conf`, the config hash enrolled into Limine, and the Secure Boot signatures. Runs by itself after updates, `mkinitcpio` and at shutdown |
@@ -90,8 +93,9 @@ The boot menu is `/etc/tapkich-os/limine.conf` (edit it, then run `sudo tapkich-
 | Work | 1Password | `tapkich install 1password` |
 |  | Linear (an unofficial Linux build) | `tapkich install linear` |
 | Gaming | Decky Loader, plugins for Gaming Mode | `tapkich install decky-loader` |
+|  | Epic Games Launcher, for Fortnite | `tapkich install epic-games` |
 
-Short names work too: `decky`, `brave`, `chatgpt`, `claude`, `google-chrome`, `telegram-desktop`, `1pass`.
+Short names work too: `decky`, `brave`, `chatgpt`, `claude`, `google-chrome`, `telegram-desktop`, `1pass`, `epic`.
 
 **Apps for `tapkich default`**
 

@@ -28,6 +28,10 @@ HELP_COMMANDS = [
     ("tapkich secureboot setup", "Turn Secure Boot on with our own keys, keeping Microsoft's (Windows keeps starting)"),
     ("tapkich secureboot refresh", "The same as tapkich-boot-update (kept for older scripts)"),
     ("tapkich secureboot check", "The same as tapkich-secureboot-check"),
+    ("tapkich fortnite", "Restart into \"TapkicH-OS Fortnite\", the boot that Fortnite's anti-cheat accepts (also in the "
+                         "boot menu). The next restart is the normal one again"),
+    ("tapkich fortnite setup", "Add that boot: Omarchy's signed kernel in the boot menu, and its key in the firmware. `remove` "
+                               "removes it"),
     ("tapkich-boot-update", "Recompute the boot menu's file hashes, enroll its config into Limine and sign the boot "
                             "files (updates do it for you). --check only reports, --force redoes everything. The "
                             "menu itself is /etc/tapkich-os/limine.conf, the settings /etc/tapkich-os/boot.conf"),
@@ -148,6 +152,13 @@ def main(argv=None) -> int:
                                *args])
         from . import bootupdate
         return bootupdate.main(["--secure-boot-check"])
+    if cmd == "fortnite":
+        if os.geteuid() != 0:                         # the boot partition and the firmware's boot list need root
+            here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            os.execvp("sudo", ["sudo", "env", f"PYTHONPATH={here}", "PYTHONDONTWRITEBYTECODE=1", sys.executable, "-P", "-m", "tapkich_os.command",
+                               *args])
+        from . import fortnite
+        return fortnite.main(args[1:])
     if cmd == "restore":
         if args[1:2] != ["windows"]:
             print("usage: tapkich restore windows [--check] [--yes] [--remove-stale] [--disk /dev/xxx --part N]\n"

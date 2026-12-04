@@ -25,6 +25,7 @@ MS_DB_MARKERS = (b"Microsoft Corporation UEFI CA", b"Microsoft Windows Productio
 MS_KEK_MARKERS = (b"Microsoft Corporation KEK CA", b"Microsoft Corporation KEK 2K CA 2023")
 
 EFI_CERT_X509_GUID = uuid.UUID("a5c059a1-94e4-4aa7-87b5-ab155c2bf072").bytes_le
+OMARCHY_CA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "omarchy", "omarchy-secure-boot-ca.der")
 OUR_DB_CERT = "var/lib/sbctl/keys/db/db.pem"
 STATE_FILE = "etc/tapkich-os/secureboot.conf"
 
@@ -101,6 +102,9 @@ def read_state(root: str = "/") -> dict:
     st["ms_in_db"] = any(m in db for m in MS_DB_MARKERS)
     st["ms_in_kek"] = any(m in kek for m in MS_KEK_MARKERS)
     st["tapkich_key_in_db"] = _our_key_in_db(root, db)
+    with open(OMARCHY_CA, "rb") as f:
+        st["omarchy_key_in_db"] = f.read() in efi_x509_certs(db)
+    st["kernel"] = (_read(root, "proc/sys/kernel/osrelease") or "").strip()
     tpm_major = _read(root, "sys/class/tpm/tpm0/tpm_version_major")
     st["tpm2"] = None if not os.path.isdir(os.path.join(root, "sys/class/tpm/tpm0")) else (tpm_major or "").strip() == "2"
     st["tpm_present"] = os.path.isdir(os.path.join(root, "sys/class/tpm/tpm0"))
@@ -123,12 +127,17 @@ def read_state(root: str = "/") -> dict:
     st["bpf_lsm"] = None if lsm is None else "bpf" in lsm.strip().split(",")
     groups = glob.glob(os.path.join(root, "sys/kernel/iommu_groups/*"))
     st["iommu_groups"] = len(groups)
-    st["iommu_passthrough"] = any((_read(root, os.path.relpath(g + "/type", root)) or "").strip() == "identity" for g in groups)
+    # AMD graphics keep an identity group of their own even with passthrough off
+    st["iommu_passthrough"] = bool(groups) and all(
+        (_read(root, os.path.relpath(g + "/type", root)) or "").strip() == "identity" for g in groups)
     sig = _read(root, "sys/module/module/parameters/sig_enforce")
     st["module_sig_enforce"] = None if sig is None else sig.strip() in ("Y", "1")
     cmd = _read(root, "proc/cmdline") or ""
     st["cmdline"] = cmd.strip()
     return st
+
+
+FORTNITE_BOOT = "Restart with `tapkich fortnite` (the normal start leaves this off: only anti-cheat asks for it)."
 
 
 def evaluate(st: dict) -> list:
@@ -152,14 +161,14 @@ def evaluate(st: dict) -> list:
     c.append(Check("Measured boot (TPM boot log)", mb,
                    "unknown: the log is readable by root only, run `sudo tapkich secureboot status`" if mb is None
                    else "firmware boot log present" if mb else "no TPM boot log",
-                   "Needs a TPM; the bootloader must also record what it loads (Limine support unverified)."))
+                   "Needs a TPM 2.0 that is switched on in the firmware settings."))
     c.append(Check("Kernel lockdown = integrity", st["lockdown"] in ("integrity", "confidentiality") if st["lockdown"] else False,
                    f"lockdown mode: {st['lockdown'] or 'not available'}",
-                   "Boot with `lockdown=integrity` (TapkicH-OS does not set it: only anti-cheat asks for it)."))
+                   FORTNITE_BOOT))
     c.append(Check("kexec disabled", st["kexec_disabled"], "disabled" if st["kexec_disabled"] else "enabled or unknown",
-                   "Set sysctl `kernel.kexec_load_disabled=1`."))
+                   FORTNITE_BOOT))
     c.append(Check("BPF security module loaded", st["bpf_lsm"], "loaded" if st["bpf_lsm"] else "not loaded",
-                   "Add `bpf` to the kernel's `lsm=` list on the command line."))
+                   FORTNITE_BOOT))
     iommu_ok = st["iommu_groups"] > 0 and not st["iommu_passthrough"]
     c.append(Check("IOMMU on, passthrough off", iommu_ok,
                    (f"{st['iommu_groups']} IOMMU groups, passthrough off" if iommu_ok else
@@ -167,22 +176,20 @@ def evaluate(st: dict) -> list:
                    "Turn on IOMMU / VT-d / AMD-Vi in the firmware, and boot with `iommu.passthrough=0`."))
     c.append(Check("Kernel modules must be signed", st["module_sig_enforce"],
                    "module signatures enforced" if st["module_sig_enforce"] else "module signatures not enforced or unknown",
-                   "Needs a kernel built with module signing enforced (`module.sig_enforce=1`) and signed modules."))
-    c.append(Check("Kernel and modules signed by a key Epic recognizes", None,
-                   "UNKNOWN: Epic's trusted list currently names Canonical, Fedora, Universal Blue, Debian, openSUSE/SUSE, "
-                   "Rocky and the Microsoft shim CA. Arch's linux-zen is signed by nobody on that list (Arch ships no Secure Boot signature), and our own key is not on it (yet).",
-                   "This is the one we cannot fix from the inside."))
+                   FORTNITE_BOOT))
+    signed = bool(st["secure_boot"]) and st["omarchy_key_in_db"] and st["kernel"].endswith("-omarchy")
+    c.append(Check("Boot loader and kernel signed by a key Epic recognizes", signed,
+                   "started with Omarchy's signed boot files" if signed else f"started with {st['kernel'] or 'another kernel'}",
+                   "Run `tapkich fortnite` (the first time `tapkich fortnite setup`)."))
     return c
 
 
 def summarize(checks: list) -> str:
     failed = [x for x in checks if x.ok is False]
     unknown = [x for x in checks if x.ok is None]
-    if not failed and unknown:
-        return "Everything we can check passes, but the key Epic recognizes cannot be confirmed from this system."
     if failed:
         return f"{len(failed)} requirement(s) not met yet."
-    return "All checks pass."
+    return f"{len(unknown)} check(s) could not be read; the rest pass." if unknown else "All checks pass."
 
 
 WIDTH = 100                  # no line is wider than this

@@ -140,7 +140,10 @@ BITLOCKER_WARNING = """  If Windows on this computer uses BitLocker (device encr
 """
 
 
-def setup(assume_yes: bool = False, from_installer: bool = False, log=print) -> int:
+CUSTOM_CA = "/var/lib/sbctl/keys/custom/db/omarchy-secure-boot-ca.der"      # enrolled next to our keys (fortnite.py)
+
+
+def setup(assume_yes: bool = False, from_installer: bool = False, custom_ca: bytes = b"", log=print) -> int:
     global _firmware_touched
     _firmware_touched = False
     from .secureboot import read_state
@@ -178,17 +181,26 @@ def setup(assume_yes: bool = False, from_installer: bool = False, log=print) -> 
         refresh(force=True, log=log)
         if st["setup_mode"]:
             log("  enrolling our keys together with Microsoft's ...")
+            wrote_ca = False
+            if custom_ca:
+                wrote_ca = not os.path.exists(CUSTOM_CA)
+                os.makedirs(os.path.dirname(CUSTOM_CA), exist_ok=True)
+                with open(CUSTOM_CA, "wb") as f:
+                    f.write(custom_ca)
             _firmware_touched = True
             unlocked = _unlock_key_variables(log=log)
+            enroll = ["sbctl", "enroll-keys", "--microsoft"] + (["--custom"] if custom_ca else [])
             try:
-                p = _run(["sbctl", "enroll-keys", "--microsoft"], check=False)
+                p = _run(enroll, check=False)
                 if p.returncode != 0 and "brick" in (p.stdout + p.stderr).lower():
                     # sbctl asks for this when it cannot read the TPM event log to check option ROMs. With Microsoft's
                     # keys enrolled, option ROMs (graphics cards) signed by Microsoft keep working, which is what it checks.
-                    p = _run(["sbctl", "enroll-keys", "--microsoft", "--yes-this-might-brick-my-machine"], check=False)
+                    p = _run([*enroll, "--yes-this-might-brick-my-machine"], check=False)
             finally:
                 _lock_key_variables(unlocked, log=log)
             if p.returncode != 0:
+                if wrote_ca and os.path.exists(CUSTOM_CA):
+                    os.remove(CUSTOM_CA)
                 raise EnrollError("sbctl enroll-keys failed: " + (p.stderr or p.stdout).strip()[-400:])
         s = read_state_file()
         s["enrolled"] = "yes"

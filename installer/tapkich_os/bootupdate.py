@@ -48,6 +48,10 @@ LIMINE_SRC = "usr/share/limine/BOOTX64.EFI"
 LIMINE_CONFS = ["EFI/limine/limine.conf", "EFI/BOOT/limine.conf"]            # relative to the ESP
 LIMINE_EFIS = ["EFI/limine/limine_x64.efi", "EFI/BOOT/BOOTX64.EFI"]          # each reads the config beside it
 GOOD_DIR = "tapkich-good"                                # on the ESP
+FORTNITE_DIR = "EFI/tapkich-fortnite"                    # Omarchy's signed boot files (fortnite.py), never signed by us
+FORTNITE_TITLE = "TapkicH-OS Fortnite"
+FORTNITE_STATE = "var/lib/tapkich-os/fortnite.state"
+FORTNITE_NVIDIA = ("nvidia-utils", "nvidia-580xx-utils")
 GOOD_TITLE = "TapkicH-OS (last known good)"
 EFIVARS = "/sys/firmware/efi/efivars"
 EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
@@ -401,11 +405,13 @@ def good_entry(source: str, good: str) -> list:
     ]
 
 
-def generate(source: str, *, verify: bool, editor: bool, hash_of, good: str = "") -> str:
+def generate(source: str, *, verify: bool, editor: bool, hash_of, good: str = "", hide_fortnite: bool = False) -> str:
     """The limine.conf written to both places on the ESP. `hash_of(relpath)` as in with_hashes (only called when
     verify). With verify, `hash_mismatch_panic: no` lets a stale hash be overridden with Y while Secure Boot is off
     (with it on Limine forces the panic, by design)."""
     head, entries = split_entries(to_source(source).rstrip("\n"))
+    if hide_fortnite:
+        entries = [e for e in entries if e[0] != FORTNITE_TITLE]
     while head and not head[-1].strip():
         head.pop()
     opts = [f"editor_enabled: {'yes' if editor else 'no'}"]
@@ -534,8 +540,17 @@ def _write(path: str, data, mode="w") -> None:
 
 
 def _replace(path: str, data, mode="w") -> None:
-    _write(path + ".new", data, mode)
-    os.replace(path + ".new", path)
+    tmp = path + ".new"
+    try:
+        _write(tmp, data, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        raise
 
 
 def _sync_dir(path: str) -> None:
@@ -702,7 +717,10 @@ def update(m: Machine, *, force: bool = False, mark_good: bool = False) -> bool:
         p = m.esp(rel)
         return blake2b_file(p) if os.path.isfile(p) else None
 
-    text = generate(source, verify=verify, editor=editor, hash_of=hash_of, good=good)
+    hide_fortnite = _fortnite_nvidia_mismatch(m)
+    text = generate(source, verify=verify, editor=editor, hash_of=hash_of, good=good, hide_fortnite=hide_fortnite)
+    if hide_fortnite:
+        m.log(f"  {FORTNITE_TITLE}: hidden from the boot menu (NVIDIA driver changed; run `tapkich fortnite update`)")
     missing = [rel for key, rel, h in file_lines(text) if key not in ("wallpaper", "term_font")
                and not os.path.isfile(m.esp(rel))]
     if missing:
@@ -741,6 +759,14 @@ def update(m: Machine, *, force: bool = False, mark_good: bool = False) -> bool:
     problems = [p for p in check(m) if p[0] == "error"]
     if problems:
         raise BootUpdateError("after the update these are still wrong: " + "; ".join(t for _, t in problems))
+    if (m.root == "/" and m.run is _run and os.path.isdir("/sys/firmware/efi")
+            and os.path.isfile(m.at(FORTNITE_STATE))
+            and any(t == FORTNITE_TITLE for t, _ in split_entries(text)[1])):
+        try:
+            from . import fortnite
+            fortnite.ensure_entry()
+        except Exception as e:
+            m.log(f"  {FORTNITE_TITLE}: could not restore firmware boot entry ({e})")
     return bool(todo)
 
 
@@ -749,6 +775,30 @@ def _listdir(d: str) -> list:
         return os.listdir(d)
     except OSError:
         return []
+
+
+def _installed_nvidia(local_db: str) -> str:
+    for pkg in FORTNITE_NVIDIA:
+        for name in _listdir(local_db):
+            if not name.startswith(pkg + "-"):
+                continue
+            try:
+                with open(os.path.join(local_db, name, "desc")) as f:
+                    lines = f.read().splitlines()
+            except OSError:
+                continue
+            vals = {lines[i]: lines[i + 1] for i in range(len(lines) - 1) if lines[i] in ("%NAME%", "%VERSION%")}
+            if vals.get("%NAME%") == pkg and vals.get("%VERSION%"):
+                return f"{pkg}={re.sub(r'-[^-]+$', '', vals['%VERSION%'])}"
+    return ""
+
+
+def _fortnite_nvidia_mismatch(m: Machine) -> bool:
+    state_path, local_db = m.at(FORTNITE_STATE), m.at("var/lib/pacman/local")
+    if not os.path.isfile(state_path) or not os.path.isdir(local_db):
+        return False
+    st = read_kv(state_path)
+    return bool(st.get("kernel")) and _installed_nvidia(local_db) != st.get("nvidia", "")
 
 
 def _install(m: Machine, pairs: list, text: str, want_hash: str, verify: bool, src_efi: str) -> None:
@@ -825,6 +875,7 @@ def check(m: Machine) -> list:
                 out.append(("error", f"{c} is missing"))
         if len(set(texts.values())) > 1:
             out.append(("error", "the two limine.conf files differ"))
+        hide_fortnite = _fortnite_nvidia_mismatch(m)
         for c, text in texts.items():
             for key, rel, h in file_lines(text):
                 p = m.esp(rel)
@@ -837,8 +888,10 @@ def check(m: Machine) -> list:
                 elif not h and verify and not soft:
                     out.append(("error", f"{c}: {rel} has no hash (VERIFY_HASHES is on)"))
             if to_source(text) != to_source(generate(source, verify=False, editor=editor, hash_of=None,
-                                                     good=_current_good(m, source))):
+                                                     good=_current_good(m, source), hide_fortnite=hide_fortnite)):
                 out.append(("warn", f"{c} is not generated from the current /{SOURCE}"))
+        if hide_fortnite:
+            out.append(("warn", f"{FORTNITE_TITLE} is hidden from the boot menu until its NVIDIA driver matches (`tapkich fortnite update`)"))
         try:
             with open(m.at(LIMINE_SRC), "rb") as f:
                 base = limine_base(f.read())
@@ -894,11 +947,15 @@ def sbctl_verify(m: Machine) -> list:
         items = json.loads(p.stdout or "[]")
         for it in items if isinstance(items, list) else []:
             name = it.get("file_name") or it.get("file") or "?"
+            if f"/{FORTNITE_DIR}/".lower() in name.lower():
+                continue
             ok = it.get("is_signed") in (1, True)
             out.append(("ok" if ok else "error", f"sbctl verify: {name} {'is signed' if ok else 'is NOT signed'}"))
     except ValueError:
         p = m.run(["sbctl", "verify"], check=False)
         for line in (p.stdout + p.stderr).splitlines():
+            if f"/{FORTNITE_DIR}/".lower() in line.lower():
+                continue
             if "✗" in line or "not signed" in line:
                 out.append(("error", "sbctl verify: " + line.strip("✗ ").strip()))
             elif "✓" in line:

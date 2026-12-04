@@ -11,7 +11,8 @@
      Hyprland update deprecated `group.lock_active()`, which upstream had already replaced). Files the user edited
      are kept; Caelestia writes the new version beside them as `<file>.new`. Our override files (hypr-vars.lua,
      hypr-user.lua, shell.json) are not Caelestia's files and stay as they are.
-  6. Flatpak apps (Bazaar / Flathub).
+  6. The Fortnite boot (fortnite.py), when it is set up.
+  7. Flatpak apps (Bazaar / Flathub).
 
 When the release files cannot be downloaded (GitHub is down, or the files are missing for a moment), step 1 says so
 calmly and the rest still runs: if [tapkich] is already in pacman.conf, pacman runs with a temporary configuration
@@ -54,6 +55,7 @@ url = {url}
 
 NOT_PUBLISHED = "TapkicH-OS update files could not be found (try again later)"
 OFFLINE = "could not reach the TapkicH-OS update server (try again later)"
+FORTNITE_STATE = "/var/lib/tapkich-os/fortnite.state"     # written by fortnite.py
 USAGE = "usage: tapkich update [--yes]"
 YES_FLAGS = ("--yes", "-y", "--noconfirm")
 
@@ -411,6 +413,13 @@ def main(argv=None) -> int:
 
     _head("Caelestia dotfiles")
     steps.append(dots_step(yes))
+
+    if os.path.exists(FORTNITE_STATE):
+        _head("Fortnite boot")
+        s = Step("Fortnite boot")
+        _refresh_sudo()
+        s.result = "ok" if _run(_sudo(["tapkich", "fortnite", "update"])) == 0 else "failed"
+        steps.append(s)
 
     _head("Flatpak apps")
     s = Step("Flatpak apps")
