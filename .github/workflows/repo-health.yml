@@ -53,11 +53,12 @@ jobs:
             -v "$GITHUB_WORKSPACE:/work:ro" \
             -v "$RUNNER_TEMP/report:/report" \
             archlinux:latest bash -euo pipefail -c '
+              pacman-key --init
+              pacman-key --populate archlinux
               pacman -Syu --noconfirm python binutils
               install -Dm644 /work/installer/tapkich_os/data/keyring/tapkich.gpg /usr/share/pacman/keyrings/tapkich.gpg
               install -Dm644 /work/installer/tapkich_os/data/keyring/tapkich-trusted /usr/share/pacman/keyrings/tapkich-trusted
-              [[ -f /etc/pacman.d/gnupg/trustdb.gpg ]] || pacman-key --init
-              pacman-key --populate archlinux tapkich
+              pacman-key --populate tapkich
               python3 /work/tools/check-repo-abi.py --configure-pacman
               pacman -Sy --noconfirm
               mapfile -t repo_pkgs < <(pacman -Slq tapkich)
