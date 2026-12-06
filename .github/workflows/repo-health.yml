@@ -67,6 +67,7 @@ jobs:
                 exit 1
               fi
               if ! pacman -S --noconfirm --needed \
+                --overwrite "/usr/share/pacman/keyrings/tapkich*" \
                 pipewire-jack wireplumber pipewire-pulse xdg-desktop-portal-gtk \
                 qt6-multimedia-ffmpeg mesa vulkan-radeon "${repo_pkgs[@]}"; then
                 echo "Installing [tapkich] packages against current Arch failed during pacman -S. Check the workflow logs for dependency or signature errors." > /report/repo-abi.txt
