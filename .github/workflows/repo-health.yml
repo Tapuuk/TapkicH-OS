@@ -1,0 +1,132 @@
+name: Repo health
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-health-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package-check:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Python and shell syntax
+        run: |
+          python3 -m py_compile installer/tapkich_os/*.py tools/check-repo-abi.py
+          bash -n iso/*.sh packaging/*.sh
+
+      - name: Build and install tapkich-os package
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" archlinux:latest bash -euo pipefail -c '
+            cp -a /work /tmp/src
+            pacman -Syu --noconfirm base-devel git python
+            bash /tmp/src/packaging/build-tapkich-os.sh /tmp/pkg-out
+            pkg=$(ls /tmp/pkg-out/tapkich-os-[0-9r]*.pkg.tar.zst | head -1)
+            tar --zstd -tf "$pkg" | grep -qx "usr/share/pacman/keyrings/tapkich.gpg"
+            tar --zstd -tf "$pkg" | grep -qx "usr/share/pacman/keyrings/tapkich-trusted"
+            pacman -U --noconfirm "$pkg"
+            tapkich --help >/dev/null
+          '
+
+  repo-abi-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install [tapkich] packages on current Arch and verify ABI
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work:ro" \
+            -v "$RUNNER_TEMP/report:/report" \
+            archlinux:latest bash -euo pipefail -c '
+              pacman -Syu --noconfirm python binutils
+              install -Dm644 /work/installer/tapkich_os/data/keyring/tapkich.gpg /usr/share/pacman/keyrings/tapkich.gpg
+              install -Dm644 /work/installer/tapkich_os/data/keyring/tapkich-trusted /usr/share/pacman/keyrings/tapkich-trusted
+              [[ -f /etc/pacman.d/gnupg/trustdb.gpg ]] || pacman-key --init
+              pacman-key --populate archlinux tapkich
+              python3 /work/tools/check-repo-abi.py --configure-pacman
+              pacman -Sy --noconfirm
+              mapfile -t repo_pkgs < <(pacman -Slq tapkich)
+              if (( ${#repo_pkgs[@]} == 0 )); then
+                echo "The [tapkich] repository returned no packages." > /report/repo-abi.txt
+                exit 1
+              fi
+              if ! pacman -S --noconfirm --needed \
+                pipewire-jack wireplumber pipewire-pulse xdg-desktop-portal-gtk \
+                qt6-multimedia-ffmpeg mesa vulkan-radeon "${repo_pkgs[@]}"; then
+                echo "Installing [tapkich] packages against current Arch failed during pacman -S. Check the workflow logs for dependency or signature errors." > /report/repo-abi.txt
+                exit 1
+              fi
+              python3 /work/tools/check-repo-abi.py --report /report/repo-abi.txt
+            '
+
+      - name: Write job summary
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/report/repo-abi.txt" ]]; then
+            cat "$RUNNER_TEMP/report/repo-abi.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-abi-report
+          path: ${{ runner.temp }}/report/repo-abi.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  notify:
+    needs: repo-abi-check
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Download report
+        uses: actions/download-artifact@v4
+        with:
+          name: repo-abi-report
+          path: ${{ runner.temp }}/report
+        continue-on-error: true
+
+      - name: Open, update, or close repo-health issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_RESULT: ${{ needs.repo-abi-check.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          existing=$(gh issue list -R "$GITHUB_REPOSITORY" --label repo-health --state open --json number -q '.[0].number // empty')
+          if [[ "$CHECK_RESULT" != "success" ]]; then
+            gh label create repo-health -R "$GITHUB_REPOSITORY" --color d93f0b --description "Repo package compatibility check" --force >/dev/null
+            if [[ -f "$RUNNER_TEMP/report/repo-abi.txt" ]]; then
+              body=$(cat "$RUNNER_TEMP/report/repo-abi.txt")
+            else
+              body="The [tapkich] repo compatibility check failed before writing a report."
+            fi
+            body="${body}"$'\n\n'"Run: ${RUN_URL}"
+            if [[ -n "$existing" ]]; then
+              gh issue comment "$existing" -R "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" \
+                --title "Repo packages broken against current Arch" \
+                --label repo-health \
+                --body "$body"
+            fi
+          elif [[ -n "$existing" ]]; then
+            gh issue close "$existing" -R "$GITHUB_REPOSITORY" --comment "Check passed again in ${RUN_URL}."
+          fi
