@@ -1,4 +1,4 @@
-"""The TapkicH-OS desktop = stock Caelestia shell (caelestia.py) plus the user's keybinds, Waterfox as the browser and
+"""The TapkicH-OS desktop = stock Caelestia shell (caelestia.py) plus the user's keybinds, Google Chrome as the browser and
 the Gaming Mode button. This file only holds what Caelestia does not do: the packages a Hyprland desktop needs,
 the login manager (SDDM, its own default look), and the per-user files (Caelestia overrides, default apps).
 """
@@ -62,7 +62,7 @@ def skel_files(layouts: str, keybinds: str = "tapkich", graphics_lua: str = "") 
     """Per-user files, relative to the home directory (written into /etc/skel before the user is created)."""
     return {
         **caelestia.skel_files(layouts, keybinds, graphics_lua),
-        ".config/mimeapps.list": apps.render_mimeapps(),            # Waterfox opens web links
+        ".config/mimeapps.list": apps.render_mimeapps(),            # Google Chrome opens web links
     }
 
 

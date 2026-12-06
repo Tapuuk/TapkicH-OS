@@ -56,7 +56,7 @@ def aur_fraction(line: str) -> float:
         if marker in low:
             return frac
     return 0.0
-from . import apps, bootupdate, caelestia, desktop, gaming, nvidia, package, shell, tuning
+from . import appinstall, apps, bootupdate, caelestia, desktop, gaming, nvidia, package, shell, tuning
 
 MNT = "/mnt"
 KERNEL = "linux-zen"                       # Arch's official kernel package: vmlinuz-linux-zen, initramfs-linux-zen*.img
@@ -154,7 +154,7 @@ class SystemAnswers:
     font: str = ""                    # console font for non-Latin scripts, e.g. cyr-sun16
     selftest: bool = False            # test builds: serial console + power off after first boot report
     keybinds: str = "tapkich"         # "tapkich" (our keys) or "caelestia" (Caelestia's own), asked by the installer
-    extra_apps: bool = True           # install the AUR apps (Waterfox, Claude, ...) at install time; tests turn it off
+    extra_apps: bool = True           # install the AUR apps (Google Chrome, Claude, ...) at install time; tests turn it off
     disk_password: str = ""           # separate disk-encryption password ("" = the login password is also the disk password)
     wifi_ssid: str = ""               # Wi-Fi network used while installing; saved on the new system ("" = none)
     wifi_password: str = ""           # its password ("" = an open network)
@@ -790,8 +790,8 @@ class SystemInstaller:
 
     def _aur_apps(self):
         """Install the AUR apps with paru as the new user, one by one. A failure of one app never fails the install:
-        it is logged and the rest go on (Waterfox falls back to Firefox). Proprietary apps (Claude, ChatGPT) are
-        downloaded from their vendors onto THIS machine; they are never bundled in our ISO."""
+        it is logged and the rest go on (Google Chrome falls back to Chromium). Proprietary apps (Google Chrome,
+        Claude) are downloaded from their vendors onto THIS machine; they are never bundled in our ISO."""
         user, sudo_file = self.a.username, f"{self.mnt}{apps.SUDO_INSTALL_FILE}"
         with open(sudo_file, "w") as f:
             f.write(apps.SUDO_INSTALL_RULE)
@@ -909,9 +909,7 @@ class SystemInstaller:
         return int(subprocess.run(["vercmp", a, b], capture_output=True, text=True, check=True).stdout.strip())
 
     def _caelestia(self):
-        """Caelestia's own installer, as the new user: fetches its dotfiles, installs the rest of its package list
-        (the AUR ones are already installed from the ISO's local repo) and puts its configs in place. Its hooks that
-        need a running desktop only warn here. Waterfox (the browser) is installed first."""
+        """Run Caelestia's installer as the new user to fetch dotfiles and install configs."""
         user, sudo_file = self.a.username, f"{self.mnt}{apps.SUDO_INSTALL_FILE}"
         with open(sudo_file, "w") as f:                    # paru needs sudo; the rule is removed right after
             f.write(apps.SUDO_INSTALL_RULE)
@@ -1127,13 +1125,17 @@ class SystemInstaller:
                 shutil_copy(os.path.join(WALLPAPER_DATA, name), f"{dst}/{name}")
 
     def _install_desktop(self, layouts: str):
-        """Desktop: the Caelestia override files and default apps into /etc/skel (copied into the new user's home by
-        useradd -m), and the login manager setup. Caelestia itself comes later (_caelestia)."""
+        """Write Caelestia override files, default apps, Chrome debloat policy, and login manager setup."""
         for rel, text in desktop.skel_files(layouts, self.a.keybinds, nvidia.hypr_env(self.gpu)).items():
             path = f"{self.mnt}/etc/skel/{rel}"
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as f:
                 f.write(text)
+        chrome_policy = f"{self.mnt}{appinstall.CHROME_POLICY_FILE}"
+        os.makedirs(os.path.dirname(chrome_policy), exist_ok=True)
+        with open(chrome_policy, "w") as f:
+            f.write(appinstall.chrome_policy_json())
+        os.chmod(chrome_policy, 0o644)
         self._wallpapers()
         for rel in desktop.BROKEN_SESSIONS:                                       # in case it was extracted anyway
             if os.path.exists(f"{self.mnt}/{rel}"):

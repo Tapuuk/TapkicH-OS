@@ -1,7 +1,7 @@
 """`tapkich install <name>`: the optional apps. One registry (APPS) feeds the install code and the help text.
 
 Where each one comes from (checked 2026-10-24): Arch's extra repo with pacman (firefox, chromium, telegram), the AUR with paru
-(1password, chrome, chrome-debloated, claude-desktop, chatgpt-desktop, linear, brave), or, for Decky Loader, the upstream GitHub release,
+(1password, waterfox, chrome, chrome-debloated, claude-desktop, chatgpt-desktop, linear, brave), or, for Decky Loader, the upstream GitHub release,
 installed the way Decky's own installer does it (decky-installer cli/install_release.sh) but as plain code. Paru is
 run as the user WITH its review prompt (no --skipreview, no --noconfirm): the user is at the terminal.
 """
@@ -35,6 +35,7 @@ APPS = [
     App("chatgpt-desktop", "ChatGPT Desktop, OpenAI's own Linux app (proprietary, AUR)", "aur",
         "chatgpt-desktop"),
     App("firefox", "Firefox (Arch repos)", "pacman", "firefox"),
+    App("waterfox", "Waterfox browser (AUR)", "aur", "waterfox-bin"),
     App("chromium", "Chromium, the open-source browser Chrome is built from, without Google sign-in and sync "
         "(Arch repos)", "pacman", "chromium"),
     App("chrome", "Google Chrome (proprietary, AUR)", "aur", "google-chrome"),

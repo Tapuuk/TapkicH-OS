@@ -2,7 +2,7 @@
 
 Choices made by the user (2026-10-18):
 file manager Nautilus (+ Yazi in the terminal), images Loupe, video mpv + Celluloid, music Amberol, PDF Papers,
-browser Waterfox (Firefox if Waterfox cannot be installed), archives Xarchiver, monitor Mission Center + btop,
+browser Google Chrome with debloat policy (Chromium if Google Chrome cannot be installed), archives Xarchiver, monitor Mission Center + btop,
 calculator GNOME Calculator, screenshots omasnap (what Omarchy uses), recording gpu-screen-recorder,
 games Steam (native, from Arch's multilib repo, NOT Flatpak, so Steam Input and Big Picture work) + Lutris,
 ProtonUp-Qt and Proton-GE, plus the Codex CLI and Claude Code command-line tools.
@@ -44,11 +44,12 @@ APP_PACKAGES = [
 
 # The user's AUR apps, built into the local repo on the ISO (iso/build-aur.sh) and installed with pacstrap, so the
 # install never builds or repackages them (Proton-GE alone is 1.5 GB). python-inputs/python-steam: ProtonUp-Qt's deps.
-LOCAL_APPS = ["waterfox-bin", "omasnap-bin", "protonup-qt", "localsend-bin"]
+LOCAL_APPS = ["omasnap-bin", "protonup-qt", "localsend-bin"]
 
 # AUR packages installed at install time with paru, one by one, never fatal. (pkg, label, fallback official packages)
 # Only what cannot go into our ISO: proprietary software is downloaded from its maker onto the user's machine.
 AUR_APPS = [
+    ("google-chrome", "Google Chrome, with telemetry and ad tracking switched off (proprietary)", ["chromium"]),
     # Proton-GE comes from the AUR at install time: on the ISO it pushed the file over GitHub's 2 GiB release limit
     ("proton-ge-custom-bin", "Proton-GE, Proton with extra game fixes", []),
     ("claude-code", "Claude Code, the command-line tool (proprietary)", []),
@@ -60,12 +61,12 @@ UNCOMPRESSED = {"proton-ge-custom-bin"}
 AUR_SPACE_NEEDED = {"proton-ge-custom-bin": 4 * 1024 ** 3}
 AUR_TIMEOUT = 20 * 60                  # seconds; an AUR step that takes longer is stopped and skipped, never hangs
 
-# What opens what. Waterfox is the browser.
+# Default MIME handlers. Google Chrome opens web links and HTML files.
 MIME_DEFAULTS = {
     "inode/directory": ["org.gnome.Nautilus.desktop"],
-    "x-scheme-handler/http": ["waterfox.desktop"],
-    "x-scheme-handler/https": ["waterfox.desktop"],
-    "text/html": ["waterfox.desktop"],
+    "x-scheme-handler/http": ["google-chrome.desktop"],
+    "x-scheme-handler/https": ["google-chrome.desktop"],
+    "text/html": ["google-chrome.desktop"],
     "application/pdf": ["org.gnome.Papers.desktop"],
     "application/zip": ["xarchiver.desktop"],
     "application/x-tar": ["xarchiver.desktop"],

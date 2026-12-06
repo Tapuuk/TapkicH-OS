@@ -2,7 +2,7 @@
 own override files, never by editing or forking its code (user decision, 2026-10-18).
 
 What TapkicH-OS adds on top:
-  - our keybinds (incl. SUPER + E = Files, Windows-style), Waterfox as the browser and Nautilus as the file manager
+  - our keybinds (incl. SUPER + E = Files, Windows-style), Google Chrome as the browser and Nautilus as the file manager
     (hypr-vars.lua: Caelestia's own variables),
   - focus follows the mouse and the keyboard layouts chosen in the installer (hypr-user.lua, loaded last),
   - Gaming Mode in Caelestia's power menu: the "hibernate" button runs `tapkich gamemode` (shell.json). Our installs
@@ -34,11 +34,11 @@ OFFICIAL_PACKAGES = [
     "lazygit", "bat", "ripgrep", "ydotool", "hyprpicker", "xdg-user-dirs",
 ]
 
-# Waterfox is the browser, so Caelestia's Firefox component is left out.
+# Google Chrome is the browser, so Caelestia's Firefox component is disabled.
 INSTALL_COMMAND = "caelestia install --noconfirm --aur-helper paru --disable-components firefox"
 STOCK_WALLPAPER = "/etc/xdg/quickshell/caelestia/assets/wallpaper.webp"   # in the caelestia-shell package
-BROWSER_PACKAGE = "waterfox-bin"               # AUR, prebuilt into the ISO's local repo
-BROWSER = "waterfox"
+BROWSER_PACKAGE = "google-chrome"              # proprietary AUR package, installed on the user's machine
+BROWSER = "google-chrome-stable"
 FILE_MANAGER = "nautilus"                      # the Files app (user's choice); SUPER + E opens it, like on Windows
 
 # Our keys, as overrides of Caelestia's variables (hypr/variables.lua in caelestia-dots/caelestia). Two of its own
@@ -62,11 +62,11 @@ KEYBIND_CHOICES = ("tapkich", "caelestia")
 
 
 def hypr_vars(keybinds: str = "tapkich") -> str:
-    if keybinds == "caelestia":                  # Caelestia's own keys; only the apps change (Waterfox, Files)
+    if keybinds == "caelestia":                  # Caelestia's own keys; only the apps change (Chrome, Files)
         return ("-- Caelestia's own keybinds (chosen in the installer); only the apps are changed. Yours to edit.\n"
                 f'return {{\n    {"browser":<14} = "{BROWSER}",\n    {"fileExplorer":<14} = "{FILE_MANAGER}",\n}}\n')
     lines = [f'    {name:<14} = "{key}",{" " * max(1, 22 - len(key))}-- {what}' for name, key, what in KEYBINDS]
-    lines.append(f'    {"browser":<14} = "{BROWSER}",{" " * max(1, 22 - len(BROWSER))}-- the browser key opens Waterfox')
+    lines.append(f'    {"browser":<14} = "{BROWSER}",{" " * max(1, 22 - len(BROWSER))}-- the browser key opens Google Chrome')
     lines.append(f'    {"fileExplorer":<14} = "{FILE_MANAGER}",{" " * max(1, 22 - len(FILE_MANAGER))}-- the file manager key opens Files')
     return ("-- TapkicH-OS keybinds on top of Caelestia's (its hypr/variables.lua). Yours to edit.\n"
             "return {\n" + "\n".join(lines) + "\n}\n")

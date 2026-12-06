@@ -83,6 +83,7 @@ The boot menu is `/etc/tapkich-os/limine.conf` (edit it, then run `sudo tapkich-
 | Category | App | Command |
 |---|---|---|
 | Browsers | Firefox | `tapkich install firefox` |
+|  | Waterfox | `tapkich install waterfox` |
 |  | Chromium, the open-source browser Chrome is built from (no Google sign-in or sync: Google blocks it outside Chrome) | `tapkich install chromium` |
 |  | Google Chrome | `tapkich install chrome` |
 |  | Google Chrome with your Google account and sync, but usage stats, crash reports, ad tracking and surveys switched off | `tapkich install chrome-debloated` |
@@ -105,7 +106,7 @@ Short names work too: `decky`, `brave`, `chatgpt`, `claude`, `google-chrome`, `t
 | Terminal | `tapkich default foot`, `alacritty` or `kitty` |
 | File manager | `tapkich default nautilus` or `thunar` |
 
-Steam, Lutris, ProtonUp-Qt, Proton-GE, Discord, Prism Launcher, LocalSend and Waterfox are already installed.
+Steam, Lutris, ProtonUp-Qt, Proton-GE, Discord, Prism Launcher, LocalSend and debloated Google Chrome are already installed.
 
 </details>
 
@@ -117,7 +118,7 @@ TapkicH-OS is mostly other people's work, put together:
 - [Caelestia shell](https://github.com/caelestia-dots/shell) by the caelestia-dots project, built on [Quickshell](https://quickshell.org) and [Hyprland](https://hyprland.org)
 - [Limine](https://github.com/limine-bootloader/limine) for the boot menu
 - [gamescope-session](https://github.com/ChimeraOS/gamescope-session) from ChimeraOS, with Valve's Steam and gamescope
-- [Waterfox](https://www.waterfox.net), [paru](https://github.com/Morganamilo/paru), [Bazaar](https://github.com/kolunmi/bazaar), [ProtonUp-Qt](https://github.com/DavidoTek/ProtonUp-Qt) and [Proton-GE](https://github.com/GloriousEggroll/proton-ge-custom)
+- [paru](https://github.com/Morganamilo/paru), [Bazaar](https://github.com/kolunmi/bazaar), [ProtonUp-Qt](https://github.com/DavidoTek/ProtonUp-Qt) and [Proton-GE](https://github.com/GloriousEggroll/proton-ge-custom)
 - [LocalSend](https://github.com/localsend/localsend), [Prism Launcher](https://prismlauncher.org) and the [Terminus](https://terminus-font.sourceforge.net) font in the boot menu
 
 ## Licences and source code
@@ -125,8 +126,8 @@ TapkicH-OS is mostly other people's work, put together:
 Our own code in this repository is GPL-3.0-or-later (see LICENSE). Everything else keeps its own licence:
 
 - **Arch Linux packages** on the ISO and on the installed system are unmodified. Their source and build recipe are linked from each package's page on [archlinux.org/packages](https://archlinux.org/packages/) under "Source Files".
-- **AUR packages we build into the ISO** come from their AUR recipes, unmodified: caelestia-shell and caelestia-cli (GPL-3.0), quickshell-git (LGPL-3.0), paru and protonup-qt (GPL-3.0-or-later), waterfox-bin (MPL-2.0), localsend-bin and qt6-m3shapes-git (Apache-2.0), gamescope-session (MIT) and a few small libraries under MIT, BSD or OFL. Proton-GE (Wine, DXVK and friends, each under its own licence) is downloaded from the AUR during the install. Each recipe on [aur.archlinux.org](https://aur.archlinux.org) names its upstream source.
+- **AUR packages we build into the ISO** come from their AUR recipes, unmodified: caelestia-shell and caelestia-cli (GPL-3.0), quickshell-git (LGPL-3.0), paru and protonup-qt (GPL-3.0-or-later), localsend-bin and qt6-m3shapes-git (Apache-2.0), gamescope-session (MIT) and a few small libraries under MIT, BSD or OFL. Proton-GE (Wine, DXVK and friends, each under its own licence) is downloaded from the AUR during the install. Each recipe on [aur.archlinux.org](https://aur.archlinux.org) names its upstream source.
 - **Firmware and CPU microcode** (linux-firmware, amd-ucode, intel-ucode, sof-firmware) are binary only and redistributed under their vendors' licences.
-- **Proprietary apps** such as Steam and Discord are never on the ISO. The installer downloads them from the Arch repositories onto your own machine.
+- **Proprietary apps** such as Steam, Discord and Google Chrome are never on the ISO. The installer downloads them from the Arch repositories or AUR onto your own machine.
 
 If you received an ISO and want the exact source of anything on it, open an issue and we will point you to it or send it.
