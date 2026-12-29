@@ -4,6 +4,8 @@ the login manager (SDDM, its own default look), and the per-user files (Caelesti
 """
 from __future__ import annotations
 
+import re
+
 from . import apps, caelestia, gaming
 
 # Official Arch packages (extra). Caelestia's own installer adds the rest of its package list (terminal, fonts,
@@ -19,9 +21,21 @@ DESKTOP_PACKAGES = [
     "pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber", "bluez", "bluez-utils", "brightnessctl",
     # graphics (open drivers; NVIDIA is a later, separate step)
     "mesa", "vulkan-icd-loader", "vulkan-radeon", "vulkan-intel",
+    # printing without drivers: network printers (AirPrint / IPP Everywhere) show up in print dialogs by themselves.
+    # ghostscript is only an optional dependency of cups-filters, but its PDF conversion fails without it
+    "cups", "cups-filters", "ghostscript", "avahi", "nss-mdns",
     # fonts
     "noto-fonts", "noto-fonts-emoji",
 ]
+PRINTING_UNITS = ["avahi-daemon", "cups"]
+
+
+def with_mdns(nsswitch: str) -> str:
+    """nsswitch.conf that also finds `<name>.local` hosts, which is how network printers are addressed. Idempotent."""
+    if re.search(r"^hosts:.*\bmdns", nsswitch, re.M):
+        return nsswitch
+    return re.sub(r"^(hosts:.*?)(\s(?:resolve|dns)\b)", r"\1 mdns_minimal [NOTFOUND=return]\2", nsswitch, count=1, flags=re.M)
+
 
 # ---------------------------------------------------------------- login screen (SDDM, its default look)
 # The hyprland package ships two login sessions. "Hyprland (uwsm-managed)" needs uwsm, which we do not install, and it

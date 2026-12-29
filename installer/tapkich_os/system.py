@@ -710,6 +710,10 @@ class SystemInstaller:
         self._install_tapkich()             # our files: tuning, Gaming Mode, hooks, `tapkich` (the tapkich-os package)
         self._graphics()
         self._install_desktop(layouts)
+        with open(f"{self.mnt}/etc/nsswitch.conf", "r+") as f:
+            text = desktop.with_mdns(f.read())
+            f.seek(0)
+            f.write(text)
         os.makedirs(f"{self.mnt}/etc/tapkich-os", exist_ok=True)
         with open(f"{self.mnt}/etc/tapkich-os/keyboards", "w") as f:        # for the desktop config (Hyprland kb_layout)
             f.write(layouts + "\n")
@@ -752,7 +756,7 @@ class SystemInstaller:
             # gamemode's limits.d file lets the group raise game priority
             f"{{ getent group gamemode >/dev/null && usermod -aG gamemode {a.username} || true; }} && "
             "echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel && chmod 440 /etc/sudoers.d/10-wheel && "
-            f"dconf update && systemctl enable NetworkManager systemd-timesyncd fstrim.timer sddm bluetooth power-profiles-daemon {gaming.RESET_UNIT} && systemctl set-default graphical.target")
+            f"dconf update && systemctl enable NetworkManager systemd-timesyncd fstrim.timer sddm bluetooth power-profiles-daemon {' '.join(desktop.PRINTING_UNITS)} {gaming.RESET_UNIT} && systemctl set-default graphical.target")
         if a.wifi_ssid:                                                          # keep the install-time Wi-Fi
             import uuid
             nm = f"{self.mnt}/etc/NetworkManager/system-connections"
